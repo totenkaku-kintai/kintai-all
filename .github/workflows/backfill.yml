@@ -1,0 +1,40 @@
+name: 勤怠バックフィル（過去データ一括取得）
+
+on:
+  workflow_dispatch:
+    inputs:
+      start_month:
+        description: '開始月 (YYYY-MM)'
+        required: true
+      end_month:
+        description: '終了月 (YYYY-MM)'
+        required: true
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360   # 最大6時間
+
+    steps:
+      - name: チェックアウト
+        uses: actions/checkout@v4
+
+      - name: Python セットアップ
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 依存関係インストール
+        run: |
+          pip install playwright beautifulsoup4
+          playwright install chromium
+          playwright install-deps chromium
+
+      - name: バックフィル実行
+        env:
+          USEN_COMPANY_CODE: ${{ secrets.USEN_COMPANY_CODE }}
+          USEN_USER_ID:      ${{ secrets.USEN_USER_ID }}
+          USEN_PASSWORD:     ${{ secrets.USEN_PASSWORD }}
+          FIREBASE_URL:      ${{ secrets.FIREBASE_URL }}
+          FIREBASE_SECRET:   ${{ secrets.FIREBASE_SECRET }}
+        run: python backfill.py "${{ inputs.start_month }}" "${{ inputs.end_month }}"
