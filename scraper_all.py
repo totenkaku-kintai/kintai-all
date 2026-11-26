@@ -25,7 +25,7 @@ log = logging.getLogger(__name__)
 BASE_URL      = "https://ureco.u-regi.com"
 LOGIN_URL     = f"{BASE_URL}/time_management/c_login/init?resp_type=pc&company_code="
 DASHBOARD_URL = f"{BASE_URL}/time_management/c_dashboard/init"
-TIMERECORD_URL = f"{BASE_URL}/time_management/c_timerecord/init"
+TIMERECORD_URL = f"{BASE_URL}/time_management/c_timerecord/init?mode=agree"
 
 # ── 認証情報は環境変数から取得 ──
 COMPANY_CODE = os.environ.get("USEN_COMPANY_CODE", "")
