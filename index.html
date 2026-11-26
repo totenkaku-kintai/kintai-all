@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>東天閣 勤怠ダッシュボード（全メンバー）</title>
+
+  <!-- 認証は将来 Google OAuth に切り替え予定。現在はパスワード認証 -->
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic UI", sans-serif;
+      background: #f0f2f5; color: #1a1a2e; min-height: 100vh;
+    }
+
+    /* ===== ログイン画面 ===== */
+    #login-screen {
+      position: fixed; inset: 0;
+      background: linear-gradient(135deg,#1a1a2e,#0f3460);
+      display: flex; align-items: center; justify-content: center; z-index: 9999;
+    }
+    .login-box {
+      background: white; border-radius: 14px; padding: 40px 36px;
+      width: min(360px, 90vw); box-shadow: 0 8px 40px rgba(0,0,0,.4); text-align: center;
+    }
+    .login-box h2 { font-size: 20px; font-weight: 700; margin-bottom: 6px; }
+    .login-box p  { font-size: 13px; color: #6b7280; margin-bottom: 28px; }
+    .login-error  { color: #ef4444; font-size: 12px; margin-top: 12px; min-height: 18px; }
+    .login-box input {
+      width: 100%; padding: 11px 14px; border: 1.5px solid #e2e8f0;
+      border-radius: 8px; font-size: 15px; margin-bottom: 14px; outline: none;
+    }
+    .login-box input:focus { border-color: #3b82f6; }
+    .login-box button {
+      width: 100%; padding: 11px; background: #1a1a2e; color: white;
+      border: none; border-radius: 8px; font-size: 14px; font-weight: 700; cursor: pointer;
+    }
+
+    /* ===== ヘッダー ===== */
+    header {
+      background: linear-gradient(135deg,#1a1a2e 0%,#16213e 60%,#0f3460 100%);
+      color: white; padding: 10px 24px;
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;
+      box-shadow: 0 2px 16px rgba(0,0,0,.35); position: sticky; top: 0; z-index: 100;
+    }
+    .header-left { display:flex; align-items:center; gap:16px; flex-wrap:wrap; }
+    header h1 { font-size: 18px; font-weight: 700; }
+    header h1 span { display:block; font-size:10px; font-weight:400; opacity:.6; margin-top:2px; }
+    .header-month-select {
+      padding: 5px 28px 5px 10px; border-radius: 7px;
+      border: 1.5px solid rgba(255,255,255,.25); background: rgba(255,255,255,.12);
+      font-size: 12px; font-weight: 700; color: white;
+      cursor: pointer; appearance: none; outline: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='7' viewBox='0 0 10 7'%3E%3Cpath d='M1 1l4 4 4-4' stroke='rgba(255,255,255,.7)' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+      background-repeat: no-repeat; background-position: right 8px center;
+    }
+    .header-month-select option { color: #1a1a2e; background: white; }
+    #last-updated { font-size:11px; opacity:.7; text-align:right; line-height:1.6; }
+    .dot { display:inline-block; width:7px; height:7px; border-radius:50%; background:#22c55e; margin-right:4px; }
+
+    /* ===== レイアウト ===== */
+    .container { max-width: 1500px; margin: 0 auto; padding: 16px 16px 60px; }
+
+    /* ===== KPIカード ===== */
+    .kpi-row { display:grid; grid-template-columns: repeat(auto-fit, minmax(140px,1fr)); gap:12px; margin-bottom:16px; }
+    .kpi-card {
+      background: white; border-radius: 10px; padding: 14px 16px;
+      box-shadow: 0 1px 6px rgba(0,0,0,.07); text-align:center;
+    }
+    .kpi-label { font-size:11px; color:#64748b; font-weight:600; letter-spacing:.05em; }
+    .kpi-value { font-size:28px; font-weight:700; margin-top:4px; }
+    .kpi-card.working .kpi-value { color:#22c55e; }
+    .kpi-card.break   .kpi-value { color:#f59e0b; }
+    .kpi-card.left    .kpi-value { color:#3b82f6; }
+    .kpi-card.total   .kpi-value { color:#1a1a2e; }
+
+    /* ===== 店舗タブ ===== */
+    .tabs { display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap; }
+    .tab {
+      padding: 7px 18px; border-radius: 8px; font-size:13px; font-weight:700;
+      border: 2px solid #e2e8f0; background: white; cursor: pointer; transition: all .15s;
+    }
+    .tab.active { background:#1a1a2e; color:white; border-color:#1a1a2e; }
+
+    /* ===== 検索・フィルター ===== */
+    .filter-bar {
+      background: white; border-radius: 10px; padding: 10px 14px;
+      box-shadow: 0 1px 6px rgba(0,0,0,.07); margin-bottom: 14px;
+      display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+    }
+    .filter-bar input {
+      flex: 1; min-width: 160px; padding: 7px 12px; border: 1.5px solid #e2e8f0;
+      border-radius: 7px; font-size: 13px; outline: none;
+    }
+    .filter-bar input:focus { border-color: #3b82f6; }
+    .filter-bar select {
+      padding: 7px 28px 7px 10px; border: 1.5px solid #e2e8f0; border-radius: 7px;
+      font-size: 13px; outline: none; appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='7' viewBox='0 0 10 7'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%236b7280' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+      background-repeat: no-repeat; background-position: right 8px center; background-color: white;
+    }
+
+    /* ===== メンバーテーブル ===== */
+    .table-wrap { background: white; border-radius: 10px; overflow: hidden; box-shadow: 0 1px 6px rgba(0,0,0,.07); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    thead { background: #f8fafc; }
+    th { padding: 10px 14px; text-align: left; font-weight: 700; color: #475569; font-size: 11px;
+         letter-spacing: .05em; border-bottom: 2px solid #e2e8f0; white-space: nowrap; }
+    td { padding: 10px 14px; border-bottom: 1px solid #f1f5f9; }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: #f8fafc; }
+
+    .team-badge {
+      display: inline-block; padding: 2px 8px; border-radius: 99px;
+      font-size: 10px; font-weight: 700; white-space: nowrap;
+    }
+    .team-管理本部  { background:#ede9fe; color:#7c3aed; }
+    .team-本店調理  { background:#fef3c7; color:#d97706; }
+    .team-本店営業部 { background:#dbeafe; color:#1d4ed8; }
+    .team-芦屋調理  { background:#dcfce7; color:#15803d; }
+    .team-芦屋営業部 { background:#fce7f3; color:#be185d; }
+    .team-その他   { background:#f1f5f9; color:#64748b; }
+
+    .status-badge {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 3px 10px; border-radius: 99px; font-size: 11px; font-weight: 700;
+    }
+    .status-出勤中  { background:#dcfce7; color:#15803d; }
+    .status-休憩中  { background:#fef3c7; color:#d97706; }
+    .status-退勤済  { background:#f1f5f9; color:#64748b; }
+    .status-未出勤  { background:#f9fafb; color:#9ca3af; }
+    .status-dot { width:6px; height:6px; border-radius:50%; display:inline-block; }
+    .status-出勤中 .status-dot { background:#22c55e; }
+    .status-休憩中 .status-dot { background:#f59e0b; }
+    .status-退勤済 .status-dot { background:#94a3b8; }
+    .status-未出勤 .status-dot { background:#d1d5db; }
+
+    .time-cell { font-family: monospace; font-size: 13px; }
+
+    /* ===== ローディング ===== */
+    #loading {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 60px; gap: 14px; color: #64748b;
+    }
+    .spinner {
+      width: 36px; height: 36px; border: 3px solid #e2e8f0;
+      border-top-color: #3b82f6; border-radius: 50%;
+      animation: spin .8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .error-box {
+      background: #fef2f2; border: 1px solid #fecaca; border-radius: 10px;
+      padding: 16px 20px; color: #dc2626; font-size: 13px; margin-bottom: 14px;
+    }
+
+    /* ===== 日別詳細モーダル ===== */
+    .modal-overlay {
+      position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 200;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .modal-box {
+      background: white; border-radius: 14px; padding: 24px 28px;
+      width: min(560px, 94vw); max-height: 80vh; overflow-y: auto;
+      box-shadow: 0 8px 40px rgba(0,0,0,.3);
+    }
+    .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    .modal-header h3 { font-size: 16px; font-weight: 700; }
+    .modal-close { cursor: pointer; font-size: 20px; color: #9ca3af; line-height: 1; }
+    .modal-close:hover { color: #1a1a2e; }
+
+    @media (max-width: 600px) {
+      th:nth-child(4), td:nth-child(4),
+      th:nth-child(5), td:nth-child(5) { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ===== ログイン画面 ===== -->
+<div id="login-screen">
+  <div class="login-box">
+    <h2>🏯 東天閣 勤怠</h2>
+    <p>管理者用ダッシュボード</p>
+    <input type="password" id="pw-input" placeholder="パスワードを入力" autocomplete="current-password">
+    <button onclick="doLogin()">ログイン</button>
+    <div id="login-error" class="login-error"></div>
+  </div>
+</div>
+
+<!-- ===== メインコンテンツ ===== -->
+<div id="main" style="display:none;">
+  <header>
+    <div class="header-left">
+      <h1>東天閣 勤怠<span>全メンバー</span></h1>
+      <select class="header-month-select" id="month-select"></select>
+    </div>
+    <div id="last-updated"></div>
+  </header>
+
+  <div class="container">
+    <div id="error-area"></div>
+    <div id="kpi-row" class="kpi-row"></div>
+
+    <div class="tabs" id="store-tabs"></div>
+
+    <div class="filter-bar">
+      <input type="text" id="search-input" placeholder="名前で検索…">
+      <select id="team-filter"><option value="">チームで絞り込み</option></select>
+      <select id="status-filter">
+        <option value="">ステータス全て</option>
+        <option value="出勤中">出勤中</option>
+        <option value="休憩中">休憩中</option>
+        <option value="退勤済">退勤済</option>
+        <option value="未出勤">未出勤</option>
+      </select>
+    </div>
+
+    <div class="table-wrap">
+      <div id="loading"><div class="spinner"></div><span>データ取得中…</span></div>
+      <table id="members-table" style="display:none;">
+        <thead>
+          <tr>
+            <th>名前</th>
+            <th>チーム</th>
+            <th>ステータス</th>
+            <th>出勤時刻</th>
+            <th>経過時間</th>
+            <th>月間労働</th>
+            <th>出勤日数</th>
+            <th>詳細</th>
+          </tr>
+        </thead>
+        <tbody id="members-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 日別詳細モーダル ===== -->
+<div id="modal" class="modal-overlay" style="display:none;">
+  <div class="modal-box">
+    <div class="modal-header">
+      <h3 id="modal-title">日別出勤記録</h3>
+      <span class="modal-close" onclick="closeModal()">✕</span>
+    </div>
+    <div id="modal-body"></div>
+  </div>
+</div>
+
+<script>
+// ===== 設定 =====
+// パスワードは SHA-256 ハッシュで管理（平文保存を避けるため）
+// PLACEHOLDER_PASSWORD_HASH は GitHub Actions でデプロイ時に自動設定
+const PASSWORD_HASH = "1dd81116294cbc468f60d6c51a16984a52ed92837a1a4116567bb4a1f0ab2d21";
+
+const FIREBASE_URL    = "https://totenkaku-kintai-default-rtdb.asia-southeast1.firebasedatabase.app";
+const FIREBASE_SECRET = "67Hel9ZlA0lC6zz1ZEoOZcIgZIFTO5ged5IKhY5y";
+const FIREBASE_PATH   = "timecard-all";
+
+// ===== パスワード認証 =====
+async function doLogin() {
+  const pw  = document.getElementById("pw-input").value;
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pw));
+  const hash = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2,"0")).join("");
+  if (hash !== PASSWORD_HASH) {
+    document.getElementById("login-error").textContent = "パスワードが違います。";
+    return;
+  }
+  sessionStorage.setItem("kintai_auth", "1");
+  document.getElementById("login-screen").style.display = "none";
+  document.getElementById("main").style.display = "block";
+  initApp();
+}
+
+document.getElementById("pw-input")?.addEventListener("keydown", e => {
+  if (e.key === "Enter") doLogin();
+});
+
+// セッション維持（リロード後も保持）
+window.addEventListener("DOMContentLoaded", () => {
+  if (sessionStorage.getItem("kintai_auth") === "1") {
+    document.getElementById("login-screen").style.display = "none";
+    document.getElementById("main").style.display = "block";
+    initApp();
+  }
+});
+
+// ===== アプリ初期化 =====
+let allData    = {};
+let currentStore = "001";
+let currentMonth = "";
+const availableMonths = [];
+
+function initApp() {
+  buildMonthSelector();
+  loadData(currentMonth);
+  setInterval(() => loadData(currentMonth), 5 * 60 * 1000);  // 5分ごとに自動更新
+}
+
+function buildMonthSelector() {
+  const sel = document.getElementById("month-select");
+  const now = new Date();
+  for (let i = 0; i < 6; i++) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;
+    const label = `${d.getFullYear()}年${d.getMonth()+1}月`;
+    const opt = document.createElement("option");
+    opt.value = key; opt.textContent = label;
+    sel.appendChild(opt);
+    availableMonths.push(key);
+  }
+  currentMonth = availableMonths[0];
+  sel.value = currentMonth;
+  sel.addEventListener("change", () => {
+    currentMonth = sel.value;
+    loadData(currentMonth);
+  });
+}
+
+async function loadData(month) {
+  document.getElementById("loading").style.display = "flex";
+  document.getElementById("members-table").style.display = "none";
+
+  try {
+    const url = `${FIREBASE_URL}/${FIREBASE_PATH}/${month}.json?auth=${FIREBASE_SECRET}`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (!data) throw new Error("データが存在しません");
+    allData = data;
+    renderAll();
+  } catch(e) {
+    document.getElementById("loading").style.display = "none";
+    document.getElementById("error-area").innerHTML =
+      `<div class="error-box">データ取得エラー: ${e.message}</div>`;
+  }
+}
+
+function renderAll() {
+  renderKpi();
+  renderStoreTabs();
+  renderTable();
+  renderTeamFilter();
+  updateLastUpdated();
+}
+
+function renderKpi() {
+  const stores = allData.stores || {};
+  let total=0, working=0, breakN=0, left=0;
+  for (const sc of Object.keys(stores)) {
+    const s = stores[sc]?.summary || {};
+    total   += s.total   || 0;
+    working += s.working || 0;
+    breakN  += s.break   || 0;
+    left    += s.left    || 0;
+  }
+  document.getElementById("kpi-row").innerHTML = `
+    <div class="kpi-card total">  <div class="kpi-label">総メンバー</div><div class="kpi-value">${total}</div></div>
+    <div class="kpi-card working"><div class="kpi-label">出勤中</div><div class="kpi-value">${working}</div></div>
+    <div class="kpi-card break">  <div class="kpi-label">休憩中</div><div class="kpi-value">${breakN}</div></div>
+    <div class="kpi-card left">   <div class="kpi-label">退勤済</div><div class="kpi-value">${left}</div></div>
+  `;
+}
+
+function renderStoreTabs() {
+  const stores = allData.stores || {};
+  const tabsEl = document.getElementById("store-tabs");
+  tabsEl.innerHTML = "";
+  for (const [sc, info] of Object.entries(stores)) {
+    const btn = document.createElement("button");
+    btn.className = `tab${sc === currentStore ? " active" : ""}`;
+    btn.textContent = info.store_name || sc;
+    btn.addEventListener("click", () => { currentStore = sc; renderStoreTabs(); renderTable(); });
+    tabsEl.appendChild(btn);
+  }
+}
+
+function renderTeamFilter() {
+  const records = (allData.stores?.[currentStore]?.records) || [];
+  const teams = [...new Set(records.map(r => r.team).filter(Boolean))].sort();
+  const sel = document.getElementById("team-filter");
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">チームで絞り込み</option>';
+  for (const t of teams) {
+    const opt = document.createElement("option");
+    opt.value = t; opt.textContent = t;
+    sel.appendChild(opt);
+  }
+  sel.value = cur;
+}
+
+function renderTable() {
+  const records = (allData.stores?.[currentStore]?.records) || [];
+  const search  = document.getElementById("search-input").value.toLowerCase();
+  const teamF   = document.getElementById("team-filter").value;
+  const statusF = document.getElementById("status-filter").value;
+
+  const filtered = records.filter(r => {
+    if (search  && !r.name.toLowerCase().includes(search)) return false;
+    if (teamF   && r.team !== teamF)   return false;
+    if (statusF) {
+      const s = r.status || "未出勤";
+      if (s !== statusF) return false;
+    }
+    return true;
+  });
+
+  const tbody = document.getElementById("members-tbody");
+  tbody.innerHTML = "";
+  for (const r of filtered) {
+    const status = r.status || "未出勤";
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td><strong>${esc(r.name)}</strong></td>
+      <td><span class="team-badge team-${esc(r.team || "その他")}">${esc(r.team || "その他")}</span></td>
+      <td><span class="status-badge status-${esc(status)}"><span class="status-dot"></span>${esc(status)}</span></td>
+      <td class="time-cell">${esc(r.clock_in || "—")}</td>
+      <td class="time-cell">${esc(r.today_elapsed || "—")}</td>
+      <td class="time-cell">${esc(r.confirmed_total || "—")}</td>
+      <td>${r.work_days || 0}日</td>
+      <td><button onclick="showDaily('${esc(r.name)}')" style="padding:3px 10px;border:1px solid #e2e8f0;border-radius:6px;cursor:pointer;font-size:11px;background:white;">詳細</button></td>
+    `;
+    tbody.appendChild(tr);
+  }
+
+  document.getElementById("loading").style.display = "none";
+  document.getElementById("members-table").style.display = filtered.length ? "table" : "none";
+  if (!filtered.length) {
+    document.getElementById("loading").innerHTML =
+      '<span style="color:#9ca3af;padding:40px;">該当するメンバーがいません</span>';
+    document.getElementById("loading").style.display = "flex";
+  }
+}
+
+function updateLastUpdated() {
+  const el = document.getElementById("last-updated");
+  const t = allData.fetched_at ? new Date(allData.fetched_at).toLocaleString("ja-JP") : "—";
+  el.innerHTML = `<span class="dot"></span>最終取得: ${t}`;
+}
+
+// ===== 日別モーダル =====
+function showDaily(name) {
+  const days = allData.daily?.[name] || [];
+  document.getElementById("modal-title").textContent = `${name} の出勤記録`;
+  if (days.length === 0) {
+    document.getElementById("modal-body").innerHTML = '<p style="color:#9ca3af;text-align:center;padding:20px;">日別データなし</p>';
+  } else {
+    const rows = days.map(d => `
+      <tr>
+        <td>${esc(d.date)}</td>
+        <td class="time-cell">${esc(d.clock_in||"—")}</td>
+        <td class="time-cell">${esc(d.clock_out||"—")}</td>
+        <td class="time-cell">${esc(d.break_time||"—")}</td>
+        <td class="time-cell" style="font-weight:700;">${esc(d.work_hours||"—")}</td>
+      </tr>`).join("");
+    document.getElementById("modal-body").innerHTML = `
+      <table style="width:100%;border-collapse:collapse;font-size:13px;">
+        <thead style="background:#f8fafc;">
+          <tr>
+            <th style="padding:8px 10px;text-align:left;border-bottom:2px solid #e2e8f0;">日付</th>
+            <th style="padding:8px 10px;text-align:left;border-bottom:2px solid #e2e8f0;">出勤</th>
+            <th style="padding:8px 10px;text-align:left;border-bottom:2px solid #e2e8f0;">退勤</th>
+            <th style="padding:8px 10px;text-align:left;border-bottom:2px solid #e2e8f0;">休憩</th>
+            <th style="padding:8px 10px;text-align:left;border-bottom:2px solid #e2e8f0;">実働</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+  }
+  document.getElementById("modal").style.display = "flex";
+}
+
+function closeModal() {
+  document.getElementById("modal").style.display = "none";
+}
+
+document.getElementById("modal").addEventListener("click", e => {
+  if (e.target === document.getElementById("modal")) closeModal();
+});
+
+// ===== ユーティリティ =====
+function esc(s) {
+  return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+
+document.getElementById("search-input").addEventListener("input", renderTable);
+document.getElementById("team-filter").addEventListener("change", renderTable);
+document.getElementById("status-filter").addEventListener("change", renderTable);
+</script>
+</body>
+</html>

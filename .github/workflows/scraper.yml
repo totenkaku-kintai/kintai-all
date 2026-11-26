@@ -1,0 +1,36 @@
+name: 勤怠スクレイパー（全メンバー）
+
+on:
+  schedule:
+    # 9:00〜22:00 JST を1時間ごと（UTC 0:00〜13:00）
+    - cron: '0 0-13 * * *'
+  workflow_dispatch:   # 手動実行ボタン
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: チェックアウト
+        uses: actions/checkout@v4
+
+      - name: Python セットアップ
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 依存関係インストール
+        run: |
+          pip install playwright beautifulsoup4
+          playwright install chromium
+          playwright install-deps chromium
+
+      - name: スクレイパー実行
+        env:
+          USEN_COMPANY_CODE: ${{ secrets.USEN_COMPANY_CODE }}
+          USEN_USER_ID:      ${{ secrets.USEN_USER_ID }}
+          USEN_PASSWORD:     ${{ secrets.USEN_PASSWORD }}
+          FIREBASE_URL:      ${{ secrets.FIREBASE_URL }}
+          FIREBASE_SECRET:   ${{ secrets.FIREBASE_SECRET }}
+        run: python scraper_all.py
