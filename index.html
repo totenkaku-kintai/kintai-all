@@ -268,7 +268,7 @@ async function doLogin() {
     document.getElementById("login-error").textContent = "パスワードが違います。";
     return;
   }
-  sessionStorage.setItem("kintai_auth", "1");
+  localStorage.setItem("kintai_auth", "1");
   document.getElementById("login-screen").style.display = "none";
   document.getElementById("main").style.display = "block";
   initApp();
@@ -278,9 +278,9 @@ document.getElementById("pw-input")?.addEventListener("keydown", e => {
   if (e.key === "Enter") doLogin();
 });
 
-// セッション維持（リロード後も保持）
+// ログイン状態を維持（ブラウザを閉じても保持）
 window.addEventListener("DOMContentLoaded", () => {
-  if (sessionStorage.getItem("kintai_auth") === "1") {
+  if (localStorage.getItem("kintai_auth") === "1") {
     document.getElementById("login-screen").style.display = "none";
     document.getElementById("main").style.display = "block";
     initApp();
