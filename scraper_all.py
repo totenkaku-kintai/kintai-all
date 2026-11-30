@@ -482,11 +482,11 @@ async def get_daily_records_all(page, target: Optional[date] = None,
 
                 if daily:
                     if name in result:
-                        existing = {d["date"] for d in result[name]}
-                        result[name].extend(d for d in daily if d["date"] not in existing)
-                        result[name].sort(key=lambda d: d["date"])
+                        existing = {(d["date"], d.get("store_code", "")) for d in result[name]}
+                        result[name].extend(d for d in daily if (d["date"], d.get("store_code", "")) not in existing)
+                        result[name].sort(key=lambda d: (d["date"], d.get("store_code", "")))
                     else:
-                        result[name] = sorted(daily, key=lambda d: d["date"])
+                        result[name] = sorted(daily, key=lambda d: (d["date"], d.get("store_code", "")))
                 log.info(f"  {store_code} {name}: {len(daily)}日分")
                 await asyncio.sleep(0.3)
             except Exception as e:
@@ -658,11 +658,11 @@ def write_firebase(data: dict, target: Optional[date] = None,
     existing.setdefault("daily", {})
     for name, new_records in data.get("daily", {}).items():
         if name in existing["daily"]:
-            existing_dates = {r["date"] for r in existing["daily"][name]}
-            to_add = [r for r in new_records if r["date"] not in existing_dates]
+            existing_keys = {(r["date"], r.get("store_code", "")) for r in existing["daily"][name]}
+            to_add = [r for r in new_records if (r["date"], r.get("store_code", "")) not in existing_keys]
             if to_add:
                 merged = existing["daily"][name] + to_add
-                existing["daily"][name] = sorted(merged, key=lambda r: r["date"])
+                existing["daily"][name] = sorted(merged, key=lambda r: (r["date"], r.get("store_code", "")))
         else:
             existing["daily"][name] = new_records
 
