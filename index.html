@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>東天閣 勤怠ダッシュボード（全メンバー）</title>
 
-  <!-- 認証は将来 Google OAuth に切り替え予定。現在はパスワード認証 -->
+  <!-- Google OAuth 認証（Firebase Auth） -->
 
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -27,15 +27,20 @@
     .login-box h2 { font-size: 20px; font-weight: 700; margin-bottom: 6px; }
     .login-box p  { font-size: 13px; color: #6b7280; margin-bottom: 28px; }
     .login-error  { color: #ef4444; font-size: 12px; margin-top: 12px; min-height: 18px; }
-    .login-box input {
-      width: 100%; padding: 11px 14px; border: 1.5px solid #e2e8f0;
-      border-radius: 8px; font-size: 15px; margin-bottom: 14px; outline: none;
+    .google-btn {
+      display: flex; align-items: center; justify-content: center; gap: 10px;
+      width: 100%; padding: 12px 16px; background: white; color: #3c4043;
+      border: 1.5px solid #dadce0; border-radius: 8px; font-size: 14px; font-weight: 600;
+      cursor: pointer; transition: background .15s, box-shadow .15s;
     }
-    .login-box input:focus { border-color: #3b82f6; }
-    .login-box button {
-      width: 100%; padding: 11px; background: #1a1a2e; color: white;
-      border: none; border-radius: 8px; font-size: 14px; font-weight: 700; cursor: pointer;
+    .google-btn:hover { background: #f8f9fa; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+    .google-btn:disabled { opacity: .6; cursor: not-allowed; }
+    .google-btn img { width: 20px; height: 20px; }
+    .logout-btn {
+      background: rgba(255,255,255,.15); color: white; border: 1px solid rgba(255,255,255,.3);
+      border-radius: 6px; padding: 5px 12px; font-size: 12px; cursor: pointer;
     }
+    .logout-btn:hover { background: rgba(255,255,255,.25); }
 
     /* ===== ヘッダー ===== */
     header {
@@ -183,8 +188,10 @@
   <div class="login-box">
     <h2>🏯 東天閣 勤怠</h2>
     <p>管理者用ダッシュボード</p>
-    <input type="password" id="pw-input" placeholder="パスワードを入力" autocomplete="current-password">
-    <button onclick="doLogin()">ログイン</button>
+    <button class="google-btn" id="google-login-btn" onclick="doGoogleLogin()" disabled>
+      <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" alt="G">
+      Googleでログイン
+    </button>
     <div id="login-error" class="login-error"></div>
   </div>
 </div>
@@ -196,7 +203,11 @@
       <h1>東天閣 勤怠<span>全メンバー</span></h1>
       <select class="header-month-select" id="month-select"></select>
     </div>
-    <div id="last-updated"></div>
+    <div style="display:flex;align-items:center;gap:12px;">
+      <div id="last-updated"></div>
+      <span id="user-info" style="font-size:11px;opacity:.7;"></span>
+      <button class="logout-btn" onclick="doLogout()">ログアウト</button>
+    </div>
   </header>
 
   <div class="container">
@@ -251,41 +262,73 @@
 
 <script>
 // ===== 設定 =====
-// パスワードは SHA-256 ハッシュで管理（平文保存を避けるため）
-// PLACEHOLDER_PASSWORD_HASH は GitHub Actions でデプロイ時に自動設定
-const PASSWORD_HASH = "1dd81116294cbc468f60d6c51a16984a52ed92837a1a4116567bb4a1f0ab2d21";
-
-const FIREBASE_URL    = "https://totenkaku-kintai-default-rtdb.asia-southeast1.firebasedatabase.app";
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyDQkDqEmReh1SOyI-y1hVaaESnsKSIFW0I",
+  authDomain: "totenkaku-kintai.firebaseapp.com",
+  projectId: "totenkaku-kintai",
+};
+const ALLOWED_EMAILS = new Set(["matsuyuki@totenkaku.com"]);
+const FIREBASE_URL  = "https://totenkaku-kintai-default-rtdb.asia-southeast1.firebasedatabase.app";
 const FIREBASE_SECRET = "67Hel9ZlA0lC6zz1ZEoOZcIgZIFTO5ged5IKhY5y";
-const FIREBASE_PATH   = "timecard-all";
+const FIREBASE_PATH = "timecard-all";
 
-// ===== パスワード認証 =====
-async function doLogin() {
-  const pw  = document.getElementById("pw-input").value;
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pw));
-  const hash = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2,"0")).join("");
-  if (hash !== PASSWORD_HASH) {
-    document.getElementById("login-error").textContent = "パスワードが違います。";
-    return;
-  }
-  localStorage.setItem("kintai_auth", "1");
-  document.getElementById("login-screen").style.display = "none";
-  document.getElementById("main").style.display = "block";
-  initApp();
+// ===== Google OAuth =====
+let _fbAuth = null;
+
+async function initAuth() {
+  const [{ initializeApp }, authSDK] = await Promise.all([
+    import("https://www.gstatic.com/firebasejs/12.4.0/firebase-app.js"),
+    import("https://www.gstatic.com/firebasejs/12.4.0/firebase-auth.js"),
+  ]);
+  const app = initializeApp(FIREBASE_CONFIG);
+  const auth = authSDK.getAuth(app);
+  _fbAuth = { auth, ...authSDK };
+
+  authSDK.onAuthStateChanged(auth, user => {
+    if (user && ALLOWED_EMAILS.has(user.email)) {
+      document.getElementById("login-screen").style.display = "none";
+      document.getElementById("main").style.display = "block";
+      document.getElementById("user-info").textContent = user.email;
+      if (typeof initApp === "function" && !window._appInited) {
+        window._appInited = true;
+        initApp();
+      }
+    } else {
+      document.getElementById("login-screen").style.display = "flex";
+      document.getElementById("main").style.display = "none";
+      window._appInited = false;
+      if (user) {
+        document.getElementById("login-error").textContent =
+          `${user.email} はアクセス権限がありません。`;
+      }
+      document.getElementById("google-login-btn").disabled = false;
+    }
+  });
+
+  document.getElementById("google-login-btn").disabled = false;
 }
 
-document.getElementById("pw-input")?.addEventListener("keydown", e => {
-  if (e.key === "Enter") doLogin();
-});
-
-// ログイン状態を維持（ブラウザを閉じても保持）
-window.addEventListener("DOMContentLoaded", () => {
-  if (localStorage.getItem("kintai_auth") === "1") {
-    document.getElementById("login-screen").style.display = "none";
-    document.getElementById("main").style.display = "block";
-    initApp();
+async function doGoogleLogin() {
+  const btn = document.getElementById("google-login-btn");
+  btn.disabled = true;
+  document.getElementById("login-error").textContent = "";
+  try {
+    const provider = new _fbAuth.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: "select_account" });
+    await _fbAuth.signInWithPopup(_fbAuth.auth, provider);
+  } catch(e) {
+    document.getElementById("login-error").textContent = "ログインできませんでした。再度お試しください。";
+    btn.disabled = false;
   }
-});
+}
+
+async function doLogout() {
+  if (_fbAuth) await _fbAuth.signOut(_fbAuth.auth);
+  window._appInited = false;
+  location.reload();
+}
+
+initAuth();
 
 // ===== アプリ初期化 =====
 let allData    = {};
