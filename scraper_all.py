@@ -17,7 +17,13 @@ import os
 import re
 from datetime import datetime, date, timedelta
 from typing import Optional, Dict, List
+from zoneinfo import ZoneInfo
 from playwright.async_api import async_playwright
+
+_JST = ZoneInfo("Asia/Tokyo")
+
+def _now_jst() -> datetime:
+    return datetime.now(_JST)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger(__name__)
@@ -487,10 +493,9 @@ async def get_daily_records_all(page, target: Optional[date] = None,
                         result[name].sort(key=lambda d: (d["date"], d.get("store_code", "")))
                     else:
                         result[name] = sorted(daily, key=lambda d: (d["date"], d.get("store_code", "")))
-                log.info(f"  {store_code} {name}: {len(daily)}日分")
                 await asyncio.sleep(0.3)
             except Exception as e:
-                log.warning(f"  日別 {store_code} {name}: {e}")
+                log.warning(f"  日別 {store_code}: {e}")
 
     log.info(f"日別スクレイプ完了: {len(result)}名")
     return result
@@ -498,17 +503,18 @@ async def get_daily_records_all(page, target: Optional[date] = None,
 
 async def fetch_all_records(target: Optional[date] = None,
                              store_filter: Optional[str] = None) -> dict:
+    _today_jst = _now_jst().date()
     if target is None:
-        target = date.today()
+        target = _today_jst
 
-    today = date.today()
+    today = _today_jst
     is_current_month = (target.year == today.year and target.month == today.month)
     target_month_str = target.strftime("%Y-%m")
 
     stores_to_process = [store_filter] if store_filter else list(STORES.keys())
 
     result = {
-        "fetched_at":    datetime.now().isoformat(),
+        "fetched_at":    _now_jst().isoformat(),
         "date":          today.isoformat(),
         "target_month":  target_month_str,
         "stores":        {},
@@ -698,9 +704,9 @@ if __name__ == "__main__":
     # 引数なし = launchd / GitHub Actions の定期実行
     _is_scheduled = len(_sys.argv) == 1
     if _is_scheduled:
-        _hour = datetime.now().hour
+        _hour = _now_jst().hour
         if _hour < 9 or _hour >= 23:
-            log.info(f"時間外スキップ ({_hour}時)")
+            log.info(f"時間外スキップ (JST {_hour}時)")
             raise SystemExit(0)
 
     if not COMPANY_CODE or not USER_ID or not PASSWORD:
@@ -745,5 +751,24 @@ if __name__ == "__main__":
     else:
         log.warning("全店舗データなし → Firebase 書き込みスキップ")
 
-    import json
-    print(json.dumps(data, ensure_ascii=False, indent=2))
+    # 件数・成否のサマリーのみ出力（個人情報を含まない）
+    import json as _json_out
+    summary = {
+        "fetched_at":    data.get("fetched_at"),
+        "target_month":  data.get("target_month"),
+        "error":         data.get("error"),
+        "stores": {
+            sc: {
+                "store_name": sv.get("store_name"),
+                "total":      sv.get("summary", {}).get("total", 0),
+                "working":    sv.get("summary", {}).get("working", 0),
+                "break":      sv.get("summary", {}).get("break", 0),
+                "left":       sv.get("summary", {}).get("left", 0),
+                "error":      sv.get("error"),
+            }
+            for sc, sv in data.get("stores", {}).items()
+        },
+        "daily_members": len(data.get("daily", {})),
+        "daily_records": sum(len(v) for v in data.get("daily", {}).values()),
+    }
+    print(_json_out.dumps(summary, ensure_ascii=False, indent=2))
